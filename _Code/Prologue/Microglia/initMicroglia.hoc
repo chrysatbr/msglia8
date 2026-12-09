@@ -1,0 +1,327 @@
+/*
+    Microglia Initialization
+    ========================
+    The software is for computational modeling of microglia.
+    Based on the astrocyte modeling framework by Savtchenko & Bhatti.
+    
+    Microglia models support four morphological states:
+    - Ramified (Homeostatic)
+    - Hyper-ramified (Bushy)
+    - Reactive (Activated)
+    - Amoeboid (Phagocytic)
+    
+    Created for MSGLIA project
+*/
+
+// Load microglia state parameters (contains setMicrogliaParametersByType)
+{ load_file("../../NanoCore/Microglia/MicrogliaStateParameters.hoc") }
+
+// Variables matching Astrocyte naming for compatibility
+// NumberLeavesPerStalk = number of secondary branches per primary process
+// Microglia: 1 simple filopodium per nano branch (Bernier et al. 2019)
+// Default = 1: cell loads as uploaded (1 = no seeding); user increases to add nano processes
+NumberLeavesPerStalk = 1
+MaxNumberStalksPerDendrite = 1
+
+objref BoxMicrogliaParams
+
+// ============================================================================
+// SHOW MICROGLIA PARAMETER WIDGET
+// ============================================================================
+
+proc showMicrogliaLevelOfNanoDetailWidget() {
+    strdef microgliaTypeName
+    
+    getMicrogliaTypeName(microgliaTypeName)
+    
+    BoxMicrogliaParams = new VBox()
+    BoxMicrogliaParams.intercept(1)
+    {
+        xpanel("")
+        xlabel("========== Load microglia geometry files ==========")
+        xlabel("")
+        sprint(microgliaTypeName, "Selected morphology: %s", microgliaTypeName)
+        xlabel(microgliaTypeName)
+        xlabel("")
+        xlabel("Critical parameters of microglia geometry.")
+        xlabel("")
+        
+        // Max number of processes per dendrite (like stalks in astrocyte)
+        xlabel("Maximum number of processes per dendrite")
+        xpvalue("Max number of processes", &MaxNumberStalksPerDendrite, 1)
+        
+        // Number of secondary branches per process (like leaves per stalk)
+        xlabel("")
+        xlabel("Number of secondary branches per process")
+        xpvalue("Number of branches", &NumberLeavesPerStalk, 1)
+        
+        xpanel(0)
+    }
+    BoxMicrogliaParams.intercept(0)
+    BoxMicrogliaParams.map("Microglia Process Parameters", 50, 300, -1, -1)
+}
+
+// Set parameters based on selected microglia type
+setMicrogliaParametersByType(microgliaType)
+
+// Show the parameter widget
+showMicrogliaLevelOfNanoDetailWidget()
+
+{ load_file("nrngui.hoc") }
+{ load_file("../../MainUI/NanoDistrFromFile.hoc") }
+
+
+// ============================================================================
+// UI ELEMENTS
+// ============================================================================
+
+objref vBoxSelectMicrogliaGeometry, plotShapeMicrogliaGeometry
+
+
+// Shows geometry
+proc showSelectedGeometry() {
+    removeItemFromList(fast_flush_list, plotShapeMicrogliaGeometry)
+    plotShapeMicrogliaGeometry = new PlotShape(0)
+    fast_flush_list.append(plotShapeMicrogliaGeometry)
+    plotShapeMicrogliaGeometry.size(-30, 30, -30, 30)
+    plotShapeMicrogliaGeometry.variable("v")
+    plotShapeMicrogliaGeometry.view(-30, -30, 60, 60, 850, 300, 400, 400)
+    plotShapeMicrogliaGeometry.exec_menu("View = plot")
+}
+
+
+isMicrogliaBaseGeometryImported = 0
+
+
+// ============================================================================
+// GEOMETRY LOADING FUNCTIONS
+// ============================================================================
+
+// Loads basic geometry file
+proc loadGeometryFile() {
+    importHocOrSwcOrZipOrOtherFile("isMicrogliaBaseGeometryImported = 1")
+}
+
+// Loads geometry file for reconstructed microglia
+proc loadGeometryFileReconstruct() {
+    importHocOrSwcOrZipOrOtherFile("loadGeometryFileReconstruct_afterImport()")
+}
+
+proc loadGeometryFileReconstruct_afterImport() {
+    isMicrogliaBaseGeometryImported = 1
+    
+    // Scale factors for reconstruction
+    LengthXY = 1.0  // X-Y scale
+    LengthZ = 1.0   // Z scale
+    ShiftXY = 0     // Shift in X-Y plane
+    
+    // Could load a stretch/scale file here if needed
+    // load_file("_Code/Prologue/Microglia/StretchXY.hoc")
+}
+
+
+// ============================================================================
+// MAIN PROGRAM INITIALIZATION
+// ============================================================================
+
+// Two-pass tapering that creates proper branch hierarchy:
+//   trunk → primary → secondary → terminal (each ~0.90-0.95× parent)
+// with a hard minimum so terminal branches NEVER collapse to filopodium thickness.
+//
+// Pass 1 measures the trunk diameter (sections 5–25 um from soma).
+// Pass 2 applies scale + floor = 30% of trunk, so terminal branches stay visible.
+// This makes filopodia (0.05-0.10 um) clearly thinner than terminal branches (≥0.30× trunk).
+//
+// Applied once to base morphology only (before nano branches are created).
+proc applyMicrogliaTapering() { local distFromSoma, scale, newDiam, i, trunkDiam, trunkCount
+    soma_ref.o(0).sec {
+        distance(0, 0.5)
+    }
+
+    // ---- Pass 1: estimate trunk diameter (sections 5-25 um from soma) ----
+    trunkDiam  = 0
+    trunkCount = 0
+    forall {
+        distFromSoma = distance(0.5)
+        if (distFromSoma >= 5 && distFromSoma <= 25) {
+            trunkDiam  = trunkDiam  + diam
+            trunkCount = trunkCount + 1
+        }
+    }
+    if (trunkCount > 0) {
+        trunkDiam = trunkDiam / trunkCount
+    } else {
+        trunkDiam = 1.0   // fallback if no sections in that range
+    }
+
+    // ---- Pass 2: amplify all branches for visual prominence ----
+    // Formula: scale = 1.5 + 1.5 * exp(-dist / 40)
+    //   soma / very proximal (< 2 µm) : unchanged (scale=1.0)
+    //   within 25 µm                  : linear ramp 0→1 so primary trunks stay
+    //                                   thin near the soma (clear breathing room)
+    //   secondary branches (~40 µm)   : ×2.1
+    //   terminal branches (~100 µm)   : ×1.6
+    forall {
+        distFromSoma = distance(0.5)
+        if (distFromSoma < 2) {
+            scale = 1.0   // soma: unchanged
+        } else {
+            scale = 1.5 + 1.5 * exp(-distFromSoma / 40)
+            // Near-soma damping: ramp amplification from 0 at soma to full at 25 µm.
+            // Keeps primary trunks thin at their origin → clear space around soma.
+            if (distFromSoma < 25) {
+                scale = 1.0 + (scale - 1.0) * (distFromSoma / 25)
+            }
+        }
+        newDiam = diam * scale
+        // Hard floor: no section collapses below 30% of trunk diameter,
+        // and never below 0.25 µm (prevents true artifact lines without
+        // over-thickening naturally thin terminal branches).
+        if (newDiam < trunkDiam * 0.30) { newDiam = trunkDiam * 0.30 }
+        if (newDiam < 0.25) { newDiam = 0.25 }
+        // Update pt3d (visual) and diam (electrical)
+        if (n3d() > 0) {
+            for i = 0, n3d() - 1 {
+                pt3dchange(i, x3d(i), y3d(i), z3d(i), newDiam)
+            }
+        }
+        diam = newDiam
+    }
+}
+
+objref rngTort
+
+// ============================================================================
+// MORPHOLOGY TORTUOSITY
+// ============================================================================
+// For every base-morphology section that was imported as a straight cylinder
+// (n3d() == 2, i.e. only two endpoint 3D points), insert 3 intermediate
+// waypoints so branches look curved rather than "nail-like".
+//
+// A single random deflection direction is chosen per section and scaled by a
+// sin(t*π) profile so the arc peaks at the midpoint and returns smoothly to
+// the original endpoints.  noiseAmp = 7 % of L, capped at 1.5 µm.
+//
+// Applied after tapering, only when nano processes are active.
+
+proc addMorphologyTortuosity() { local j, x0, y0, z0, x1, y1, z1, d0, d1, t, noiseAmp, deflX, deflY, deflZ, profile
+    rngTort = new Random()
+    rngTort.ACG(42)
+    forall {
+        if (n3d() == 2) {
+            x0 = x3d(0)
+            y0 = y3d(0)
+            z0 = z3d(0)
+            d0 = diam3d(0)
+            x1 = x3d(1)
+            y1 = y3d(1)
+            z1 = z3d(1)
+            d1 = diam3d(1)
+            noiseAmp = L * 0.07
+            if (noiseAmp > 1.5) { noiseAmp = 1.5 }
+            deflX = rngTort.uniform(-noiseAmp, noiseAmp)
+            deflY = rngTort.uniform(-noiseAmp, noiseAmp)
+            deflZ = rngTort.uniform(-noiseAmp, noiseAmp)
+            pt3dclear()
+            pt3dadd(x0, y0, z0, d0)
+            for j = 1, 5 {
+                t = j / 6.0
+                profile = sin(t * 3.14159265)
+                pt3dadd(x0 + t*(x1-x0) + deflX*profile, \
+                        y0 + t*(y1-y0) + deflY*profile, \
+                        z0 + t*(z1-z0) + deflZ*profile, \
+                        d0 + t*(d1-d0))
+            }
+            pt3dadd(x1, y1, z1, d1)
+        }
+    }
+}
+
+proc initMainProgram() {
+
+    if (!isMicrogliaBaseGeometryImported) {
+        mwh.showWarningBox("Please load some geometry file first.")
+        return
+    }
+    
+    vBoxSelectMicrogliaGeometry.unmap()
+    plotShapeMicrogliaGeometry.unmap()
+    BoxMicrogliaParams.unmap()
+    
+    if (!isExternalSimStart) {
+        mechsDllUtils.loadDefaultMechsDllDependingOnCellType()
+    }
+    
+    // Load common prologue files
+    load_file("_Code/Prologue/CreateDefaultGapJuncs.hoc")
+    // Tapering and tortuosity only run when nano processes are active AND the cell
+    // is not amoeboid.  Amoeboid cells have thick, stubby pseudopods — not filopodia —
+    // so visual modifications are inappropriate and would distort the SWC geometry.
+    // With 1,1 (default) the cell is always shown exactly as the imported SWC.
+    if (MaxNumberStalksPerDendrite > 1 && !isAmoeboidMicroglia()) {
+        applyMicrogliaTapering()
+        addMorphologyTortuosity()
+    }
+    load_file("_Code/Prologue/CommonPrologue.hoc")
+    
+    // Microglia prologue complete
+    prologueCompleteHandler()
+}
+
+
+// ============================================================================
+// GEOMETRY SELECTION UI
+// ============================================================================
+
+proc showSelectGeometryUi() {
+    strdef microgliaTypeName, titleStr
+    
+    getMicrogliaTypeName(microgliaTypeName)
+    sprint(titleStr, "Microglia Model - %s", microgliaTypeName)
+    
+    vBoxSelectMicrogliaGeometry = new VBox()
+    vBoxSelectMicrogliaGeometry.intercept(1)
+    {
+        xpanel("")
+        xlabel("========== Load microglia geometry files ==========")
+        xlabel("")
+        sprint(microgliaTypeName, "Current morphology: %s", microgliaTypeName)
+        xlabel(microgliaTypeName)
+        xlabel("")
+        xlabel("Load microglia base morphology.")
+        xlabel("(SWC files from NeuroMorpho.org recommended)")
+        xbutton("Select base geometry file", "loadGeometryFile()")
+        
+        xlabel("─────────────────────────────────────────────")
+        xlabel("Load reconstructed microglia morphology")
+        xlabel("with scaling options.")
+        xbutton("Select reconstructed geometry", "loadGeometryFileReconstruct()")
+        
+        xlabel("─────────────────────────────────────────────")
+        xlabel("Load distribution of process diameters")
+        xlabel("(Optional - uniform distribution used by default)")
+        xbutton("Select diameter distribution file", "loadDiamDistrFile()")
+        
+      
+        
+        xlabel("─────────────────────────────────────────────")
+	xbutton("Start Microglia Model", "initMainProgram()")
+        xbutton("Change Microglia Type", "changeMicrogliaType()")
+        xbutton("Quit", "quit()")
+        xpanel(0)
+    }
+    vBoxSelectMicrogliaGeometry.intercept(0)
+    vBoxSelectMicrogliaGeometry.map(titleStr, 500, 170, -1, -1)
+}
+
+proc changeMicrogliaType() {
+    // Close current windows
+    vBoxSelectMicrogliaGeometry.unmap()
+    unmapIfNotNil(plotShapeMicrogliaGeometry)
+    BoxMicrogliaParams.unmap()
+    
+    // Show microglia type selector again
+    showMicrogliaTypeSelector()
+}
+
+showSelectGeometryUi()

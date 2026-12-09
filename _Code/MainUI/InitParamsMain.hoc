@@ -1,0 +1,12 @@
+
+// Sets initial params.
+proc initParamsMain() {
+    if (isGlialCell()) {
+        // Both astrocyte and microglia: auto-seed on startup.
+        // For microglia with MaxNumberStalksPerDendrite=1 (default), the seeding
+        // manager skips seeding so the cell looks exactly as uploaded.
+        nanoBranchesManager.reseedBranches(createVecOfVals(nanoDistrLoaded, nanoDistrLoaded))
+    }
+
+    initVoltageAndRunControlParams()
+}

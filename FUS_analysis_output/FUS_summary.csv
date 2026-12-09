@@ -1,0 +1,3 @@
+Cell,Protocol,Ca_baseline_uM,Ca_peak_uM,Peak_time_ms,Ca_post_uM,V_baseline_mV,dV_mV,FUS_start,FUS_end,N_pulses,Gate
+Microglia,single_pulse,0.049,30.275,14.0,0.044,-55.8,23.6,12.0,21.0,1,PASS
+Microglia,continuous,0.049,30.275,14.0,0.043,-55.8,24.3,12.0,61.0,1,PASS

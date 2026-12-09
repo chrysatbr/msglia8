@@ -1,0 +1,471 @@
+
+// (?) BUG: AltRunControl remains integrated with a sim even though user closed the sim widget
+
+// !! see also: MiniSimManagerForInsideOutDiffusion
+begintemplate SimulationManager
+    
+    public createSimulationsPanel, preRun, preContinue, postRun, exitLastSim
+    public simIdxToWidget
+    
+    // !! just for test
+    public simCatIdx, programmaticClick
+    
+    external isAstrocyteOrNeuron, isAstrocyte, isMicroglia, isNeuron, isGlialCell
+    external InsertElectricMechanisms, InsertGlutamateMechanisms, InsertPotassiumMechanisms, InsertPiezo1Mechanisms, InsertPiezo2Mechanisms, InsertTNFaMechanisms, InsertIL1bMechanisms, InsertIL6Mechanisms, InsertTRPV4Mechanisms, InsertTRPA1Mechanisms, InsertFUSMechanisms, InsertTRPC1Mechanisms, InsertTRPC3Mechanisms, InsertTRPC6Mechanisms 
+    external showIntegratesWithAltRunControlMsg, deployDefaultProcAdvance, deployCustomProcAdvance, stringEmpty, dismissIfNotNil, codeContractViolation
+    external mainUiLocker, mmIcrHelper, beih, mwh, pyObj
+    external altRunControlWidget, iodManagerMainWidget, extraCellsManagerWidget
+    
+    objref deck
+    
+    objref simIdxToWidget[1]
+    
+    simCatIdx = -1
+    lastSimIdxOrMinus1 = -1
+    isLastSimInited = -1
+    isAskedAboutLastSimExit = -1
+    
+    double simIdxToLEDState[1]
+    objref simIdxToIsFirstShow
+    
+    objref this
+    
+    
+    proc init() { local numSims
+        
+        numSims = 28
+        
+        objref simIdxToWidget[numSims]
+        if (isNeuron()) {
+            execute("simIdxToWidget[0] = new SimVoltageCA1Neuron()", this)      // The template is not loaded for glial cells
+        }
+        simIdxToWidget[1] = new SimSpatialVoltageDistributions()
+        simIdxToWidget[2] = pyObj.SimLocalFieldPotential()
+        simIdxToWidget[3] = new SimConstantElectricalSimulations()
+        simIdxToWidget[4] = new SimFrequencyElectricalSimulation()
+        simIdxToWidget[5] = new SimFrapCylinder()
+        simIdxToWidget[6] = new SimFrapPlane()
+        simIdxToWidget[7] = new SimFrapSphere()
+        if (isGlialCell()) {
+            execute("simIdxToWidget[8] = new SimCalciumDynamics()", this)       // The template is not loaded for neurons
+        }
+        simIdxToWidget[9] = new SimCalciumWave()
+        simIdxToWidget[10] = new SimOutsideInDiffusion()
+        simIdxToWidget[11] = new SimGlutamate()
+        simIdxToWidget[12] = new SimPotassium()
+        simIdxToWidget[13] = new SimPiezo1()
+        simIdxToWidget[14] = new SimTRPV4()
+        simIdxToWidget[15] = new SimTNFa()
+        simIdxToWidget[16] = new SimIL1b()
+        simIdxToWidget[17] = new SimIL6()
+	simIdxToWidget[18] = new SimPiezo2()
+	simIdxToWidget[19] = new SimTRPA1()
+	simIdxToWidget[23] = new SimTRPC1()
+	simIdxToWidget[25] = new SimTRPC3()
+	simIdxToWidget[26] = new SimTRPC6()
+	 // Focused Ultrasound Stimulation simulations
+        simIdxToWidget[20] = new SimFUSSinglePulse()
+        simIdxToWidget[21] = new SimFUSPulsed()
+        simIdxToWidget[22] = new SimFUSContinuous()
+	
+	
+        
+	if (isNeuron()) {
+            simIdxToWidget[24] = pyObj.SimMyelinatedAxon()
+        }
+        
+        simCatIdx = 0
+        
+        double simIdxToLEDState[numSims]
+        simIdxToIsFirstShow = new Vector(numSims, 1)
+        
+        lastSimIdxOrMinus1 = -1
+    }
+    
+    proc createSimulationsPanel() {
+        strdef text1, text2
+        
+        xpanel("")
+        xlabel("===================== Simulations =====================")
+        xlabel("")
+        xlabel("Simulation category:")
+        createCatRadioButton("Voltage / potential", 0)
+        createCatRadioButton("Electric stimuli", 1)
+        createCatRadioButton("FRAP", 2)
+        createCatRadioButton("Calcium", 3)
+        createCatRadioButton("Other species", 4)
+	createCatRadioButton("Mechanoreceptors", 5)
+	createCatRadioButton("Cytocines", 6)
+	createCatRadioButton("Focused Ultrasound", 7)
+        xlabel("")
+        xpanel()
+        deck = new Deck()
+        deck.intercept(1)
+        {
+            xpanel("")
+            if (isNeuron()) {
+                xlabel("Basic voltage simulation of CA1-neuron")
+                createSimStateButton("CA1-neuron voltage", 0)
+                insertSpacer()
+            }
+            xlabel("Simulation of spatial distribution of voltage along dendrites") 
+            createSimStateButton("Membrane voltage distribution", 1)
+            insertSpacer()
+            xlabel("Simulation of local field potential") 
+            createSimStateButton("Local field potential", 2)
+            insertSpacer()
+            xpanel()
+            xpanel("")
+            xlabel("Parameters of somatic stimuli")
+            createSimStateButton("Constant electric stimuli", 3)
+            insertSpacer()
+            xlabel("Parameters of sinusoidal stimulations into soma")
+            createSimStateButton("Variable electric stimuli", 4)
+            insertSpacer()
+            xpanel()
+            xpanel("")
+            //xlabel("Simulation of FRAP experiment with round-spot bleaching")
+            //createSimStateButton("FRAP with round-spot bleaching", 5)
+            insertSpacer()
+            xlabel("Simulation of line-scan FRAP")
+            createSimStateButton("Line-scan FRAP", 6)
+            insertSpacer()
+            xlabel("Simulation of Sphere-scan FRAP")
+            createSimStateButton("Sphere-scan FRAP", 7)
+            
+            insertSpacer()
+            xpanel()
+            xpanel("")
+            if (isGlialCell()) {
+                xlabel("Parameters for microscopic calcium dynamics")
+                createSimStateButton("Microscopic calcium dynamics", 8)
+                insertSpacer()
+            }
+            xlabel("Calcium Wave simulations")
+            createSimStateButton("Calcium Wave", 9)
+            insertSpacer()
+            xpanel()
+            xpanel("")
+            if (isGlialCell()) {
+                text1 = "Potassium outside-in diffusion for glial cell"
+                text2 = "Glial K+ diffusion"
+            } else {
+                text1 = "GABA outside-in diffusion for basket cell interneuron"
+                text2 = "Basket cell GABA diffusion"
+            }
+            xlabel(text1)
+            createSimStateButton(text2, 10)
+            insertSpacer()
+            xlabel("Cell model with Glutamate transporters")
+            createSimStateButton("Membrane biophysics with glutamate transport", 11)
+            insertSpacer()
+            xlabel("Cell model with potassium dynamics")
+            createSimStateButton("Dynamics of intra and extracellular K+", 12)
+
+            insertSpacer()
+            if (isNeuron()) {
+                xlabel("Axon model with myelin sheath and K+ radial diffusion")
+                createSimStateButton("Axon simulation", 24)
+                insertSpacer()
+            }
+           xpanel()
+           xpanel("")
+           xlabel("Piezo1 mechanosensitive channel")
+           createSimStateButton("Dynamics of Piezo1 channel", 13)
+           insertSpacer()
+           xlabel("Piezo2 mechanosensitive channel")
+           createSimStateButton("Dynamics of Piezo2 channel", 18)
+	   insertSpacer()
+           xlabel("TRPV4 mechanosensitive channel")
+           createSimStateButton("Dynamics of TRPV4 channel", 14)
+	   insertSpacer()
+           xlabel("TRPA1 mechanosensitive channel")
+           createSimStateButton("Dynamics of TRPA1 channel", 19)
+	   insertSpacer()
+           xlabel("TRPC1 mechanosensitive channel")
+           createSimStateButton("Dynamics of TRPC1 channel", 23)
+	   xlabel("TRPC3 mechanosensitive channel")
+           createSimStateButton("Dynamics of TRPC3 channel", 25)
+	   xlabel("TRPC6 mechanosensitive channel")
+           createSimStateButton("Dynamics of TRPC6 channel", 26)
+	   
+           xpanel()
+	   xpanel("")
+	   xlabel("TNFa")
+	   createSimStateButton("Dynamics of intra and extracellular tnfa", 15)
+	   insertSpacer()
+	   xlabel("Il1b")
+	   createSimStateButton("Dynamics of intra and extracellular il1b", 16)  	 	   
+	   insertSpacer()
+	   xlabel("Interleukin-6 (IL6) - Activates IL10")  
+	   createSimStateButton("IL6 cytokine dynamics", 17)  
+	   
+	   xpanel()
+           // ── Category 7: Focused Ultrasound Stimulation ──
+           xpanel("")
+           xlabel("============ Focused Ultrasound Stimulation ============")
+          
+           xlabel("Single acoustic pulse applied to the cell.")
+           xlabel("Use for basic FUS response characterization.")
+           createSimStateButton("Single-Pulse FUS", 20)
+           insertSpacer()
+           xlabel("Repeated pulses at specified PRF and duty cycle.")
+           xlabel("Theta-burst and standard pulsed protocols.")
+           createSimStateButton("Pulsed FUS (PRF)", 21)
+           insertSpacer()
+           xlabel("Sustained acoustic stimulation (use lower pressure).")
+           xlabel("Includes thermal safety estimation.")
+           createSimStateButton("Continuous FUS", 22)
+          
+          
+	   xpanel()
+        }
+
+
+        deck.intercept(0)
+        // deck.flip_to(*)      // Will be done below in simCatChangedHandler
+        deck.map()
+        xpanel("")
+        xlabel("Warning: Most sims above insert certain biophys mechs into")
+        xlabel("                the sections and deploy custom \"proc advance\".")
+        xlabel("                When you uncheck a button, the proc is removed,")
+        xlabel("                but the mechs remain.")
+        xpanel()
+        
+        simCatChangedHandler(simCatIdx)
+    }
+    
+
+    
+
+    func preRun() { local isInitOnly
+        isInitOnly = $1
+        isLastSimInited = 1
+        return simIdxToWidget[lastSimIdxOrMinus1].preRun(isInitOnly)
+    }
+    
+    func preContinue() {
+        if (!isLastSimInited) {
+            altRunControlWidget.showNotInitedWarning()
+            return 1
+        }
+        return simIdxToWidget[lastSimIdxOrMinus1].preContinue()
+    }
+    
+    proc postRun() {
+        simIdxToWidget[lastSimIdxOrMinus1].postRun()
+    }
+    
+    proc exitLastSim() { localobj nil
+        if (lastSimIdxOrMinus1 == -1) {
+            return
+        }
+        
+        simIdxToWidget[lastSimIdxOrMinus1].simDismissHandler()
+        if (altRunControlWidget != nil) {
+            altRunControlWidget.unplugSim()
+        }
+        deployDefaultProcAdvance()
+        simIdxToLEDState[lastSimIdxOrMinus1] = 0
+        doNotify()
+        lastSimIdxOrMinus1 = -1
+    }
+    
+    // !! just for test
+    proc programmaticClick() { local simIdx
+        simIdx = $1
+        simIdxToLEDState[simIdx] = 1
+        simSelectedHandler(simIdx)
+    }
+    
+    // All next staff is private
+    
+    
+    proc simCatChangedHandler() { local isExit
+        simCatIdx = $1
+        
+        if (lastSimIdxOrMinus1 != -1 && !isAskedAboutLastSimExit) {
+            isExit = boolean_dialog("You are still in \"Simulation\" mode. Do you want to exit the last sim?", "Yes", "No")
+            if (isExit) {
+                simIdxToLEDState[lastSimIdxOrMinus1] = 0
+                simSelectedHandler(lastSimIdxOrMinus1)
+            }
+            isAskedAboutLastSimExit = 1
+        }
+        
+        deck.flip_to(simCatIdx)
+    }
+    
+    proc simSelectedHandler() { local simIdx, isCancel, isUseBiophysJsonFile, isRescanRequired localobj widget, nil
+        strdef biophysJsonFileNameOrEmpty, hocCommand
+        
+        simIdx = $1
+        
+        dismissIfNotNil(iodManagerMainWidget)
+        
+        isLastSimInited = 0
+        
+        if (lastSimIdxOrMinus1 != -1) {
+            simIdxToWidget[lastSimIdxOrMinus1].simDismissHandler()
+            if (altRunControlWidget != nil) {
+                altRunControlWidget.unplugSim()
+            }
+            if (simIdx == lastSimIdxOrMinus1) {
+                deployDefaultProcAdvance()
+                lastSimIdxOrMinus1 = -1
+                return
+            } else {
+                simIdxToLEDState[lastSimIdxOrMinus1] = 0
+                doNotify()
+            }
+        }
+        
+        if (mainUiLocker != nil) {  // !! nil in tests
+            if (0) {
+                // !! more preferable, but leads to errors in certain scenarios because currently we
+                //    don't delete/create MechComp-s for the nanogeometry dynamically in contrast to the nanogeometry itself
+                mainUiLocker.makeSureNanoReseedingWidgetsClosed()
+            } else {
+                isCancel = mainUiLocker.makeSureNanoReseedingLocked()
+                if (isCancel) {
+                    simIdxToLEDState[simIdx] = 0
+                    return
+                }
+            }
+        }
+        
+        // !! here we can call some more specialized proc because no need to have them imported or rescanned
+        mmIcrHelper.makeSureMechCompsCreatedOrImportedAndRescanned()
+        
+        widget = simIdxToWidget[simIdx]
+        
+        isCancel = widget.preShowCheck()
+        if (isCancel) {
+            simIdxToLEDState[simIdx] = 0
+            return
+        }
+        
+        // Import biophysics from JSON file
+        biophysJsonFileNameOrEmpty = widget.biophysJsonFileNameOrEmpty
+        isUseBiophysJsonFile = !stringEmpty(biophysJsonFileNameOrEmpty)
+        if (isUseBiophysJsonFile) {
+            isCancel = beih.importForSim(biophysJsonFileNameOrEmpty, 1)
+            if (isCancel) {
+                simIdxToLEDState[simIdx] = 0
+                return
+            }
+        }
+        
+        // !! deprecated: remove this IF operator in favour of beih.importForSim (called just above) once we:
+        //    (1) export/import density_GluTrans inhom model in the same way as for g_pas;
+        //    (2) move the GLOBAL vars assigned in "MechanismSwitch_deprecated.hoc" to the loaded JSON file
+        isRescanRequired = 0
+        if (simIdx == 5 || simIdx == 6 || simIdx == 7) {
+            InsertElectricMechanisms(0)
+            isRescanRequired = 1
+        } else if (simIdx == 8 || simIdx == 9) {
+            InsertElectricMechanisms(1)
+            isRescanRequired = 1
+        } else if (simIdx == 11) {
+            InsertGlutamateMechanisms()
+            isRescanRequired = 1
+        } else if (simIdx == 12) {
+            InsertPotassiumMechanisms()
+            isRescanRequired = 1
+        } else if (simIdx == 13) {
+            InsertPiezo1Mechanisms()
+            isRescanRequired = 1
+        } else if (simIdx == 14) {
+            InsertTRPV4Mechanisms()
+            isRescanRequired = 1
+        } else if (simIdx == 15) {
+            InsertTNFaMechanisms()
+            isRescanRequired = 1
+        } else if (simIdx == 16) {  
+            InsertIL1bMechanisms()
+            isRescanRequired = 1
+        } else if (simIdx == 17) {  
+            InsertIL6Mechanisms()
+            isRescanRequired = 1
+        }else if (simIdx == 18) {  
+            InsertPiezo2Mechanisms()
+            isRescanRequired = 1
+        }else if (simIdx == 19) {  
+            InsertTRPA1Mechanisms()
+            isRescanRequired = 1
+	}else if (simIdx == 23) {  
+            InsertTRPC1Mechanisms()
+            isRescanRequired = 1
+	}else if (simIdx == 25) {  
+            InsertTRPC3Mechanisms()
+            isRescanRequired = 1
+	}else if (simIdx == 26) {  
+            InsertTRPC6Mechanisms()
+            isRescanRequired = 1
+        } else if (simIdx == 20 || simIdx == 21 || simIdx == 22) {
+            InsertFUSMechanisms()
+            isRescanRequired = 1
+	}
+        
+
+        
+        if (isRescanRequired && mmIcrHelper != nil) {   // !! can be nil in tests
+            mmIcrHelper.scheduleRescan(2)
+        }
+        
+        if (widget.isCustomProcAdvance) {
+            deployCustomProcAdvance("simManager.simIdxToWidget", simIdx)
+        } else {
+            deployDefaultProcAdvance()
+        }
+        
+        if (widget.isAltRunControl) {
+            altRunControlWidget.show()
+            altRunControlWidget.plugSim(pyObj.getTemplOrClassName(widget))
+        }
+        
+        lastSimIdxOrMinus1 = simIdx
+        isAskedAboutLastSimExit = 0
+        
+        mwh.startIntercepting()
+        {
+            widget.show(simIdxToIsFirstShow.x[simIdx])
+            simIdxToIsFirstShow.x[simIdx] = 0
+            2
+            if (widget.isAltRunControl) {
+                showIntegratesWithAltRunControlMsg("simulation")
+            }
+            
+            if (extraCellsManagerWidget != nil) {   // !! can be nil in tests; don't replace with one IF
+                if (isUseBiophysJsonFile && extraCellsManagerWidget.isAnyExtraCells()) {
+                    mwh.showWarningBox("For the extra cell(s), we don't import biophysics from JSON in contrast to the base cell,", "so they may behave incorrectly in this simulation.")
+                }
+            }
+        }
+        mwh.endIntercepting()
+    }
+    
+    proc createCatRadioButton() { local catIdx
+        strdef text, handlerHocCommand
+        text = $s1
+        catIdx = $2
+        sprint(handlerHocCommand, "simCatChangedHandler(%d)", catIdx)
+        xradiobutton(text, handlerHocCommand, simCatIdx == catIdx)
+    }
+    
+    proc createSimStateButton() { local simIdx
+        strdef text, handlerHocCommand
+        text = $s1
+        simIdx = $2
+        sprint(handlerHocCommand, "simSelectedHandler(%d)", simIdx)
+        xstatebutton(text, &simIdxToLEDState[simIdx], handlerHocCommand)
+    }
+    
+    proc insertSpacer() {
+        xlabel("---------------------------------------------------------------------------------------------------------")
+    }
+    
+endtemplate SimulationManager
+
+objref simManager
+simManager = new SimulationManager()

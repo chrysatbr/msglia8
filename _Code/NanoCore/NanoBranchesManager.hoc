@@ -1,0 +1,572 @@
+
+// The next "declarations" are needed just to bind the template external-s at the file sourcing time
+obfunc createNeuronNanoBranch() { codeContractViolation() }
+obfunc createAstrocyteNanoBranch() { codeContractViolation() }
+obfunc createMicrogliaNanoBranch() { codeContractViolation() }
+
+{ load_file("../Managers/CommonLoads.hoc") }
+{ load_file("../Managers/GapJuncManager/GapJuncManager.hoc") }
+
+obfunc createDefaultSynSets() { codeContractViolation() }
+if (isNeuron()) {
+    load_file("../Managers/SynManager/SynManager.hoc")
+}
+
+objref manageAndRunWidget
+
+isFirstReseeding = 1
+
+NumberNanoBranches = -1
+
+{ load_file("Exported/CreateNanoRefs_Exported_deprecated.hoc") }
+
+if (isAstrocyte()) {
+    load_file("Astrocyte/AstrocyteNanoBranch.hoc")
+} else if (isMicroglia()) {
+    load_file("Microglia/MicrogliaNanoBranch.hoc")
+} else if (isNeuron()) {
+    load_file("Neuron/NeuronNanoBranch.hoc")
+}
+
+{ load_file("../NanoSeeding/NanoSeedingLoads.hoc") }
+
+
+begintemplate NanoBranchesManager
+    
+    public reseedBranches, reseedBranchesWithLastUsedArgs, updateBranches, deleteBranches
+    
+    // Keeping this list "public" even though the name doesn't appear explicitly anywhere outside this template.
+    // It turns out, NEURON accesses it via reflection (implicitly) when user selects
+    //  Tools -> Distributed Mechanisms -> Viewers -> Shape Name
+    // and then double clicks on any nanogeometry section in the list.
+    public nanoBranches_flat
+    
+    public maxNumBranchesPerDend
+    
+    external seededDendrite_ref, NumberNanoBranches
+    external isAstrocyteOrNeuron, isFirstReseeding
+    external isAstrocyte, isMicroglia, isNeuron, isGlialCell
+    external mwh, rngUtils, math, nanoGeomSeedingDensityHelper
+    external eachRandomlySeededSlotInSecList, eachItemInList
+    external manageAndRunWidget
+    external soma_ref
+    
+    external createAstrocyteNanoBranch, createMicrogliaNanoBranch, createNeuronNanoBranch, createRefsForNanoGeometry_deprecated
+    external gjmAllGapJuncSets, spmAllSpineSets, smAllSynSets
+    external createDefaultGapJuncSets, createDefaultSynSets, initVoltage
+    
+    // Flat List of all AstrocyteNanoBranch or NeuronNanoBranch
+    // !! merge this with the logic from Exported/CreateNanoRefs_Exported_deprecated.hoc
+    objref nanoBranches_flat
+    
+    objref randomBranchSeeder 
+    
+    maxNumBranchesPerDend = -1
+    
+    objref lastUsedArgs
+    
+    
+    // Initialization of this singleton template
+    proc init() { local inf
+        maxNumBranchesPerDend = $1
+        
+        nanoBranches_flat = new List()
+        randomBranchSeeder = rngUtils.getFor_nano_branchSeeder()
+        
+        inf = math.inf
+        variable_domain(&maxNumBranchesPerDend, 0, inf)
+    }
+    
+    // Reseed dendrites with nanobranches
+    // $o1 - The Vector of args passed to *NanoBranch template
+    // Other inputs: seededDendrite_ref (taken from the top level) etc.
+    // !! keep in sync with CreateDefaultGapJuncs.hoc -> reseed*GapJuncs, GapJuncSet.applyChangesToLoc and SpineSet.reseed
+    proc reseedBranches() { local connectionPoint, distFromSoma, seedProb, nOccupied, nearbyCount, cpx, cpy, cpz, ddx, ddy, ddz, k, sectionCount, maxDistFromSoma localobj args, spineSet, protoSpine, spineNecks_ref, spineHeads_ref, newBranch, nil, curParentRef, occupancyMx
+        strdef what
+        strdef curSecName, lastSecName
+        
+        args = $o1
+        
+        lastUsedArgs = args
+        
+        if (manageAndRunWidget != nil) {
+            manageAndRunWidget.onNanoReseedOrUpdateHandler(1)
+        }
+        
+        mwh.showPleaseWaitBox("Reseeding nanostructures.")
+        {
+            if (!isFirstReseeding) {
+                deleteBranches()
+            }
+            
+            if (isGlialCell()) {
+                if (isMicroglia()) {
+                    // Microglia: value=1 is the default "unchanged" state (no seeding).
+                    // Nano processes appear only when maxNumBranchesPerDend > 1.
+                    // No forced end-seeding — user controls density explicitly.
+                    if (maxNumBranchesPerDend > 1) {
+                        // Set soma as path-distance origin for distal-biased seeding
+                        soma_ref.o(0).sec {
+                            distance(0, 0.5)
+                        }
+                        // Pre-compute max path length to set distal-only threshold.
+                        // Filopodia are exploratory structures — they belong in the
+                        // outermost 30% of the total path length, not on proximal stems.
+                        maxDistFromSoma = 0
+                        forall {
+                            distFromSoma = distance(1.0)
+                            if (distFromSoma > maxDistFromSoma) {
+                                maxDistFromSoma = distFromSoma
+                            }
+                        }
+
+                        // Occupancy matrix: tracks 3-D positions of seeded processes
+                        occupancyMx  = new Matrix(2000, 3)
+                        nOccupied    = 0
+                        lastSecName  = "___NONE___"
+                        sectionCount = 0
+                        for eachRandomlySeededSlotInSecList(&connectionPoint, seededDendrite_ref, maxNumBranchesPerDend, nanoGeomSeedingDensityHelper, randomBranchSeeder, 0) {
+                            curParentRef = new SectionRef()
+
+                            // FIX 2 — Strict terminal branching:
+                            // Always connect at the very tip of the parent section.
+                            // This prevents mid-section spines (the "nails") and ensures
+                            // every nano process is a true bifurcation at a branch endpoint.
+                            connectionPoint = 1.0
+
+                            // Capture TIP 3-D position for occupancy tracking
+                            if (n3d() > 0) {
+                                cpx = x3d(n3d()-1)
+                                cpy = y3d(n3d()-1)
+                                cpz = z3d(n3d()-1)
+                            } else {
+                                cpx = -999999
+                                cpy = -999999
+                                cpz = -999999
+                            }
+
+                            // Per-section cap: at most 1 process per section tip
+                            curSecName = secname()
+                            if (strcmp(curSecName, lastSecName) == 0) {
+                                sectionCount = sectionCount + 1
+                            } else {
+                                sectionCount = 1
+                                lastSecName = curSecName
+                            }
+
+                            distFromSoma = distance(connectionPoint)
+
+                            // Distal-biased probability: 0% at soma → ~50% at 40 µm → 100% at ≥100 µm
+                            seedProb = 0.50 + 0.50 * distFromSoma / 100
+                            if (seedProb > 1) { seedProb = 1 }
+
+                            // FIX 1 — Distal-only seeding: last 30% of total path length.
+                            // Seeding filopodia on proximal stems creates unphysiological
+                            // bushy clusters around the soma.
+                            if (distFromSoma < maxDistFromSoma * 0.70) { seedProb = 0 }
+
+                            // FIX 2 (continued) — Only terminal sections:
+                            // Sections that already have children are internal branching nodes.
+                            // Adding a process there would create an unphysiological trifurcation.
+                            if (curParentRef.nchild() > 0) { seedProb = 0 }
+
+                            // Per-section cap: one filopodium per terminal tip maximum
+                            if (sectionCount > 1) { seedProb = 0 }
+
+                            // Occupancy penalty: suppress where already dense (10 µm radius)
+                            if (seedProb > 0 && cpx > -999998) {
+                                nearbyCount = 0
+                                for k = 0, nOccupied - 1 {
+                                    ddx = occupancyMx.x[k][0] - cpx
+                                    ddy = occupancyMx.x[k][1] - cpy
+                                    ddz = occupancyMx.x[k][2] - cpz
+                                    if (ddx*ddx + ddy*ddy + ddz*ddz < 100) {
+                                        nearbyCount = nearbyCount + 1
+                                    }
+                                }
+                                if (nearbyCount >= 2) { seedProb = seedProb * 0.20 }
+                                if (nearbyCount >= 4) { seedProb = 0 }
+                            }
+
+                            if (randomBranchSeeder.uniform(0, 1) < seedProb) {
+                                if (nOccupied < 2000 && cpx > -999998) {
+                                    occupancyMx.x[nOccupied][0] = cpx
+                                    occupancyMx.x[nOccupied][1] = cpy
+                                    occupancyMx.x[nOccupied][2] = cpz
+                                    nOccupied = nOccupied + 1
+                                }
+                                // FIX 3 — Length cap per depth level:
+                                // Proximal-to-soma sections get shorter filopodia; distal tips
+                                // get full exploratory length.  distFromSoma is the depth proxy.
+                                if (distFromSoma < 35) {
+                                    MaxLenProcess = 0.5
+                                } else if (distFromSoma < 60) {
+                                    MaxLenProcess = 1.0
+                                } else {
+                                    MaxLenProcess = 2.0
+                                }
+                                newBranch = createInitAndConnectOneBranch(connectionPoint, args)
+                                curParentRef.sec {
+                                    setMicrogliaNanoBranch3DCoords(connectionPoint, newBranch)
+                                }
+                            }
+                        }
+                        MaxLenProcess = 2.0   // restore global default after seeding loop
+                    }
+                } else {
+                    // Astrocyte: forced end-seeding for extra fluff and volume
+                    for eachRandomlySeededSlotInSecList(&connectionPoint, seededDendrite_ref, maxNumBranchesPerDend, nanoGeomSeedingDensityHelper, randomBranchSeeder, 1) {
+                        createInitAndConnectOneBranch(connectionPoint, args)
+                    }
+                }
+            } else {
+                // Neuron uses spine sets
+                for eachItemInList(spineSet, spmAllSpineSets) {
+                    spineNecks_ref = new List()
+                    spineHeads_ref = new List()
+                    for eachItemInList(protoSpine, spineSet.protoSpineList) {
+                        protoSpine.sec_ref.sec {
+                            newBranch = createInitAndConnectOneBranch(protoSpine.x, args)
+                        }
+                        spineNecks_ref.append(newBranch.root_ref)
+                        newBranch.spine_head {
+                            spineHeads_ref.append(new SectionRef())
+                        }
+                    }
+                    spineSet.spineNecks_ref = spineNecks_ref
+                    spineSet.spineHeads_ref = spineHeads_ref
+                }
+            }
+            
+            gjmAllGapJuncSets = createDefaultGapJuncSets()
+            
+            if (isNeuron()) {
+                smAllSynSets = createDefaultSynSets()
+            }
+            
+            // !! is this correct place?
+            // !! deprecated: collect the references when creating sections rather than search for sections with regex afterwards
+            createRefsForNanoGeometry_deprecated()
+            
+            // !! it would be better to init the voltage just in nanogeometry
+            initVoltage()
+        }
+        mwh.hidePleaseWaitBox()
+        
+        isFirstReseeding = 0
+        NumberNanoBranches = nanoBranches_flat.count()
+        
+        if (isAstrocyte()) {
+            what = "stalks"
+        } else if (isMicroglia()) {
+            what = "processes"
+        } else {
+            what = "spines"
+        }
+        printf("Number of %s: %d\n", what, NumberNanoBranches)
+    }
+    
+    // Reseed dendrites with nanobranches using the same arguments as the last time
+    // Inputs: seededDendrite_ref (taken from the top level) etc.
+    proc reseedBranchesWithLastUsedArgs() {
+        reseedBranches(lastUsedArgs)
+    }
+    
+    // Update nanobranches geometry without reseeding
+    // $o1 - The Vector of args passed to *NanoBranch template
+    proc updateBranches() { localobj args, nanoBranch, synSet, nil
+        args = $o1
+        
+        if (manageAndRunWidget != nil) {
+            manageAndRunWidget.onNanoReseedOrUpdateHandler(0)
+        }
+        
+        for eachItemInList(nanoBranch, nanoBranches_flat) {
+            nanoBranch.update(args)
+        }
+        
+        if (isNeuron()) {
+            for eachItemInList(synSet, smAllSynSets) {
+                synSet.spineNeckDiamCache.cacheAllDiams()
+            }
+        }
+    }
+    
+    // Delete all nanobranches
+    proc deleteBranches() {
+        
+        // !! would it make sense to delete only a subset of gap juncs located on or connected to the deleted nanogeometry?
+        removeAllTapSets(gjmAllGapJuncSets)
+        
+        if (isNeuron()) {
+            removeAllTapSets(smAllSynSets)
+        }
+        
+        // !! would it make sense to add some validation code to unref() procs of the destructed templates to check whether something external is connected?
+        nanoBranches_flat.remove_all()
+        
+        // !! maybe clean up all refs to nanogeometry here just for safety
+    }
+    
+    // All next staff is private
+    
+    
+    // Create, initialize and connect to dendrite a new nanobranch
+    // $1 - The connection point (0 to 1) on the dendrite where to connect the new nanobranch
+    // $o2 - The Vector of args passed to *NanoBranch template
+    // Other inputs: seededDendrite_ref (taken from the top level) etc.
+    // Output: The new nanobranch
+    obfunc createInitAndConnectOneBranch() { local connectionPoint localobj args, newBranch
+        connectionPoint = $1
+        args = $o2
+        
+        // Create and initialize one branch (sections, topology, geometry, biophysics)
+        if (isAstrocyte()) {
+            newBranch = createAstrocyteNanoBranch(args)
+        } else if (isMicroglia()) {
+            newBranch = createMicrogliaNanoBranch(args)
+        } else {
+            newBranch = createNeuronNanoBranch(args)
+        }
+        nanoBranches_flat.append(newBranch)
+        
+        // Connect the new branch to this dendrite in this point
+        connect newBranch.root_ref.sec(0), connectionPoint
+        
+        return newBranch
+    }
+    
+    proc removeAllTapSets() { localobj xmAllTapSets, tapSet
+        xmAllTapSets = $o1
+        for eachItemInList(tapSet, xmAllTapSets) {
+            tapSet.onJustBeforeDestruction()
+        }
+        xmAllTapSets.remove_all()
+    }
+
+    // Set 3D coordinates for a microglia nano branch (PrimaryProcess[0]).
+    // Direction = mix of radial-outward + parent-tangent + random noise
+    //   → filopodia are oblique, noisy, not all perpendicular.
+    // Adds one curved waypoint for natural waviness.
+    // Diameter tapers from ~half parent-branch diam at base to ~15% at tip.
+    // Must be called inside the parent-section context (curParentRef.sec { ... }).
+    // $1  - connectionPoint (0–1) along the parent section
+    // $o2 - the MicrogliaNanoBranch object
+    // Set 3D coordinates for a microglia nano branch.
+    //
+    // Correct microglia architecture:
+    //   parent dendrite (tip, connectionPoint=1.0)
+    //       └── SecondaryBranch[0]   terminal continuation (ROOT, thick, 2–8 µm)
+    //               └── PrimaryProcess[0]   hair-like filopodium (0.03–0.07 µm, 0.2–1.5 µm)
+    //
+    // SecondaryBranch follows mostly the parent tangent (natural continuation).
+    // PrimaryProcess sprouts from the SecondaryBranch tip in a random direction.
+    //
+    // Must be called inside the parent-section context (curParentRef.sec { ... }).
+    proc setMicrogliaNanoBranch3DCoords() { local connectionPoint, targetArc, i, frac, \
+            px, py, pz, sx, sy, sz, \
+            dx, dy, dz, tdx, tdy, tdz, \
+            norm, tNorm, noise, processLen, processDiam, \
+            parentDiam, baseDiam, perpx, perpy, perpz, perpNorm, waveAmp, \
+            sbLen, sbDiam, sbx1, sby1, sbz1, \
+            fdx, fdy, fdz, fNorm \
+            localobj nanoBranch
+
+        connectionPoint = $1
+        nanoBranch      = $o2
+
+        if (n3d() < 1) { return }
+
+        // ── interpolate 3-D position at parent tip ──────────────────────────────
+        targetArc = connectionPoint * L
+        px = x3d(n3d()-1)
+        py = y3d(n3d()-1)
+        pz = z3d(n3d()-1)
+        for i = 1, n3d() - 1 {
+            if (arc3d(i) >= targetArc - 1e-9) {
+                frac = 0
+                if (arc3d(i) > arc3d(i-1)) {
+                    frac = (targetArc - arc3d(i-1)) / (arc3d(i) - arc3d(i-1))
+                }
+                px = x3d(i-1) + frac*(x3d(i) - x3d(i-1))
+                py = y3d(i-1) + frac*(y3d(i) - y3d(i-1))
+                pz = z3d(i-1) + frac*(z3d(i) - z3d(i-1))
+                break
+            }
+        }
+
+        parentDiam = diam(connectionPoint)
+
+        // ── parent tangent (chord: first → last pt3d) ───────────────────────────
+        // Chord is more stable than the last-segment for SWC files with many 3D
+        // points — the final tiny segment can point almost anywhere, which would
+        // make nano branches shoot off at wrong angles.
+        tdx = x3d(n3d()-1) - x3d(0)
+        tdy = y3d(n3d()-1) - y3d(0)
+        tdz = z3d(n3d()-1) - z3d(0)
+        tNorm = sqrt(tdx*tdx + tdy*tdy + tdz*tdz)
+        if (tNorm < 1e-6) { tNorm = 1 }
+        tdx = tdx/tNorm
+        tdy = tdy/tNorm
+        tdz = tdz/tNorm
+
+        // ── radial direction from soma ───────────────────────────────────────────
+        soma_ref.o(0).sec {
+            sx = x3d(0)
+            sy = y3d(0)
+            sz = z3d(0)
+        }
+        dx = px - sx
+        dy = py - sy
+        dz = pz - sz
+        norm = sqrt(dx*dx + dy*dy + dz*dz)
+        if (norm < 1e-6) { norm = 1 }
+        dx = dx/norm
+        dy = dy/norm
+        dz = dz/norm
+
+        // ── continuation direction: 92% tangent + 5% radial + minimal noise ───
+        // Very high tangent weight so the nano branch continues the parent smoothly.
+        // Tiny radial nudge gives biological spread without nail-like side spikes.
+        dx = 0.05*dx + 0.92*tdx
+        dy = 0.05*dy + 0.92*tdy
+        dz = 0.05*dz + 0.92*tdz
+        noise = 0.10
+        dx = dx + randomBranchSeeder.uniform(-noise, noise)
+        dy = dy + randomBranchSeeder.uniform(-noise, noise)
+        dz = dz + randomBranchSeeder.uniform(-noise, noise)
+        norm = sqrt(dx*dx + dy*dy + dz*dz)
+        if (norm < 1e-6) { norm = 1 }
+        dx = dx/norm
+        dy = dy/norm
+        dz = dz/norm
+
+        // ── perpendicular for mild waviness ──────────────────────────────────────
+        perpx = -dz
+        perpy = 0
+        perpz = dx
+        perpNorm = sqrt(perpx*perpx + perpz*perpz)
+        if (perpNorm < 0.1) {
+            perpx = 0
+            perpy = dz
+            perpz = -dy
+            perpNorm = sqrt(perpy*perpy + perpz*perpz)
+        }
+        if (perpNorm < 1e-6) { perpNorm = 1 }
+        perpx = perpx / perpNorm
+        perpy = perpy / perpNorm
+        perpz = perpz / perpNorm
+
+        // ════════════════════════════════════════════════════════════════════════
+        // SecondaryBranch[0]  =  terminal branch continuation  (ROOT section)
+        // Diameter is proportional to parent: 35–55% of parentDiam.
+        // This preserves visual hierarchy regardless of how thick the parent was
+        // made by tapering — thick parent → thick-ish nano, thin parent → thin nano.
+        // ════════════════════════════════════════════════════════════════════════
+        nanoBranch.SecondaryBranch[0] {
+            sbLen  = L
+            // Inherit diameter from parent: 35–55% fraction keeps the branch
+            // clearly thinner than its origin without becoming sub-pixel.
+            sbDiam = parentDiam * randomBranchSeeder.uniform(0.35, 0.55)
+            if (sbDiam < 0.40) { sbDiam = 0.40 }
+
+            // Mild waviness: 5-15% lateral deflection at midpoint
+            waveAmp = randomBranchSeeder.uniform(0.05, 0.15) * sbLen
+            if (randomBranchSeeder.uniform(0,1) < 0.5) { waveAmp = -waveAmp }
+
+            // 5-point mild taper: nearly cylindrical (1.00→0.82) with sinusoidal wave.
+            // Nano branches are biologically cylindrical — heavy taper creates
+            // sub-pixel tips that look like artefacts.  Gentle slope stays visible.
+            // wave(t) = waveAmp * sin(t*PI)  →  0.71, 1.0, 0.71, 0 at t=0.25,0.5,0.75,1
+            pt3dclear()
+            pt3dadd(px,                                                    py,                                                    pz,                                                    sbDiam)
+            pt3dadd(px+dx*sbLen*0.25+perpx*waveAmp*0.71,                  py+dy*sbLen*0.25+perpy*waveAmp*0.71,                  pz+dz*sbLen*0.25+perpz*waveAmp*0.71,                  sbDiam)
+            pt3dadd(px+dx*sbLen*0.50+perpx*waveAmp,                       py+dy*sbLen*0.50+perpy*waveAmp,                       pz+dz*sbLen*0.50+perpz*waveAmp,                       sbDiam*0.97)
+            pt3dadd(px+dx*sbLen*0.75+perpx*waveAmp*0.71,                  py+dy*sbLen*0.75+perpy*waveAmp*0.71,                  pz+dz*sbLen*0.75+perpz*waveAmp*0.71,                  sbDiam*0.91)
+            pt3dadd(px+dx*sbLen,                                           py+dy*sbLen,                                           pz+dz*sbLen,                                           sbDiam*0.82)
+
+            // Sync 1D electrical diam with the pt3d values we just set
+            diam = sbDiam
+
+            sbx1 = px + dx*sbLen
+            sby1 = py + dy*sbLen
+            sbz1 = pz + dz*sbLen
+        }
+
+        // ════════════════════════════════════════════════════════════════════════
+        // PrimaryProcess[0]  =  hair-like filopodium at SecondaryBranch tip
+        // Thin (0.03–0.07 µm), short (0.2–1.5 µm), exploratory random direction.
+        // ════════════════════════════════════════════════════════════════════════
+        nanoBranch.PrimaryProcess[0] {
+            processLen  = L
+            processDiam = diam
+
+            // Filopodium direction: random, not locked to parent direction
+            fdx = dx + randomBranchSeeder.uniform(-1.5, 1.5)
+            fdy = dy + randomBranchSeeder.uniform(-1.5, 1.5)
+            fdz = dz + randomBranchSeeder.uniform(-1.5, 1.5)
+            fNorm = sqrt(fdx*fdx + fdy*fdy + fdz*fdz)
+            if (fNorm < 1e-6) { fNorm = 1 }
+            fdx = fdx/fNorm
+            fdy = fdy/fNorm
+            fdz = fdz/fNorm
+
+            pt3dclear()
+            pt3dadd(sbx1,                          sby1,                          sbz1,                          processDiam)
+            pt3dadd(sbx1 + fdx*processLen,         sby1 + fdy*processLen,         sbz1 + fdz*processLen,         processDiam * 0.5)
+        }
+    }
+
+    // ════════════════════════════════════════════════════════════════════════
+    // TEMPORAL NANO DYNAMICS
+    // Each PrimaryProcess (filopodium) oscillates between a retracted (~0.2 µm)
+    // and extended (~1.0 µm) state, driven by a sine wave with a golden-ratio
+    // phase offset per filopodium so they never all move together.
+    // Call startNanoDynamics() after reseeding; stopNanoDynamics() to freeze.
+    // ════════════════════════════════════════════════════════════════════════
+    public startNanoDynamics, stopNanoDynamics, updateNanoDynamics
+
+    objref nanoTimer_mg
+
+    proc startNanoDynamics() {
+        stopNanoDynamics()
+        nanoTimer_mg = new Timer("nanoBranchesManager.updateNanoDynamics()")
+        nanoTimer_mg.delay(0.25)
+        nanoTimer_mg.start()
+    }
+
+    proc stopNanoDynamics() {
+        if (object_id(nanoTimer_mg) != 0) {
+            nanoTimer_mg.end()
+        }
+    }
+
+    proc updateNanoDynamics() { local idx, phase, newLen, bx, by, bz, tx, ty, tz, dxf, dyf, dzf, fnorm, curDiam0, curDiam1, tNow  localobj nb
+        tNow = startsw()
+        for idx = 0, nanoBranches_flat.count() - 1 {
+            nb = nanoBranches_flat.o(idx)
+            nb.PrimaryProcess[0] {
+                if (n3d() >= 2) {
+                    bx = x3d(0)  by = y3d(0)  bz = z3d(0)  curDiam0 = diam3d(0)
+                    tx = x3d(1)  ty = y3d(1)  tz = z3d(1)  curDiam1 = diam3d(1)
+                    dxf = tx - bx  dyf = ty - by  dzf = tz - bz
+                    fnorm = sqrt(dxf*dxf + dyf*dyf + dzf*dzf)
+                    if (fnorm < 1e-9) { fnorm = 1 }
+                    dxf = dxf/fnorm  dyf = dyf/fnorm  dzf = dzf/fnorm
+
+                    // Unique phase per filopodium via golden-ratio offset
+                    phase = tNow * 2.5 + idx * 1.61803
+                    // Oscillates 0.20 µm (retracted) → 1.00 µm (extended)
+                    newLen = 0.20 + 0.40 * (1.0 + sin(phase))
+
+                    pt3dclear()
+                    pt3dadd(bx,               by,               bz,               curDiam0)
+                    pt3dadd(bx+dxf*newLen,    by+dyf*newLen,    bz+dzf*newLen,    curDiam1)
+                }
+            }
+        }
+        doNotify()
+        nanoTimer_mg.start()
+    }
+
+endtemplate NanoBranchesManager

@@ -1,0 +1,174 @@
+{
+    "Soma": {
+        "capacitance": {
+            "PARAMETER": {
+                "cm (uF/cm2)": 0.8
+            }
+        },
+        "pas": {
+            "PARAMETER": {
+                "g_pas (S/cm2)": 8.968609865470852e-05,
+                "e_pas (mV)": -85.0
+            }
+        },
+        "na_ion": {},
+        "k_ion": {},
+        "ca_ion": {},
+        "FUS_field": {},
+        "atp_ion": {},
+        "P2X47_microglia": {},
+        "ip3_ion": {},
+        "cadifus": {},
+        "IL1b": {},
+        "IL6": {},
+        "Piezo1": {},
+        "Piezo2": {
+            "PARAMETER": {
+                "pna_Piezo2": 0.12,
+                "pk_Piezo2": 0.09,
+                "density_Piezo2": 100000.0
+            }
+        },
+        "TNFa": {},
+        "trpa1": {
+            "PARAMETER": {
+                "g_trpa1 (S/cm2)": 0.00015,
+                "oxidative_sens_trpa1": 2.0,
+                "ros_threshold_trpa1": 0.1,
+                "nfkb_act_rate_trpa1": 0.1,
+                "nfkb_decay_trpa1": 0.02,
+                "nfkb_threshold_trpa1": 0.05,
+                "tnfa_baseline_trpa1": 0.1,
+                "il1b_baseline_trpa1": 0.1,
+                "ccl2_baseline_trpa1": 0.1,
+                "cytokine_nfkb_dep_trpa1": 2.0,
+                "max_open_prob_trpa1": 0.8
+            }
+        },
+        "TRPC1": {
+            "PARAMETER": {
+                "cai_eff_tau_TRPC1 (ms)": 50.0,
+                "plc_k_TRPC1": 0.2
+            }
+        },
+        "TRPC3": {},
+        "TRPC6": {},
+        "TRPV4": {
+            "PARAMETER": {
+                "tau_expression_TRPV4": 86400000.0,
+                "tnfa_sensitivity_TRPV4": 0.5,
+                "tnfa_threshold_trpv4_TRPV4": 1.0,
+                "inflammatory_sensitivity_TRPV4": 0.3,
+                "atp_production_rate_TRPV4": 0.01,
+                "atp_decay_rate_TRPV4": 0.05,
+                "atp_sensitivity_TRPV4": 0.4,
+                "tau_activation_TRPV4": 100.0,
+                "tau_deactivation_TRPV4": 500.0,
+                "nfkb_activation_rate_TRPV4": 0.08,
+                "nfkb_decay_rate_TRPV4": 0.015,
+                "nfkb_threshold_TRPV4": 0.05,
+                "tau_nfkb_TRPV4": 3600000.0,
+                "cldn5_inflammatory_loss_TRPV4": 0.3,
+                "tau_junction_proteins_TRPV4": 7200000.0,
+                "vecad_inflammatory_loss_TRPV4": 0.2,
+                "tau_adhesion_molecules_TRPV4": 14400000.0,
+                "icam1_inflammatory_gain_TRPV4": 5.0,
+                "icam1_trpv4_modulation_TRPV4": 0.4,
+                "vcam1_inflammatory_gain_TRPV4": 8.0,
+                "vcam1_trpv4_modulation_TRPV4": 0.5,
+                "ccl2_baseline_TRPV4": 0.1,
+                "ccl2_nfkb_dependence_TRPV4": 2.0,
+                "ccl2_decay_rate_TRPV4": 0.0001,
+                "ccl5_baseline_TRPV4": 0.05,
+                "ccl5_inflammatory_gain_TRPV4": 3.0,
+                "ccl5_decay_rate_TRPV4": 0.0001
+            }
+        }
+    },
+    "Dendrites": {
+        "capacitance": {
+            "PARAMETER": {
+                "cm (uF/cm2)": 0.8
+            }
+        },
+        "pas": {
+            "PARAMETER": {
+                "g_pas (S/cm2)": 8.968609865470852e-05,
+                "e_pas (mV)": -85.0
+            }
+        },
+        "na_ion": {},
+        "k_ion": {},
+        "ca_ion": {},
+        "FUS_field": {},
+        "atp_ion": {},
+        "P2X47_microglia": {},
+        "ip3_ion": {},
+        "cadifus": {},
+        "IL1b": {},
+        "IL6": {},
+        "Piezo1": {},
+        "Piezo2": {
+            "PARAMETER": {
+                "pna_Piezo2": 0.12,
+                "pk_Piezo2": 0.09,
+                "density_Piezo2": 100000.0
+            }
+        },
+        "TNFa": {},
+        "trpa1": {
+            "PARAMETER": {
+                "g_trpa1 (S/cm2)": 0.00015,
+                "oxidative_sens_trpa1": 2.0,
+                "ros_threshold_trpa1": 0.1,
+                "nfkb_act_rate_trpa1": 0.1,
+                "nfkb_decay_trpa1": 0.02,
+                "nfkb_threshold_trpa1": 0.05,
+                "tnfa_baseline_trpa1": 0.1,
+                "il1b_baseline_trpa1": 0.1,
+                "ccl2_baseline_trpa1": 0.1,
+                "cytokine_nfkb_dep_trpa1": 2.0,
+                "max_open_prob_trpa1": 0.8
+            }
+        },
+        "TRPC1": {
+            "PARAMETER": {
+                "cai_eff_tau_TRPC1 (ms)": 50.0,
+                "plc_k_TRPC1": 0.2
+            }
+        },
+        "TRPC3": {},
+        "TRPC6": {},
+        "TRPV4": {
+            "PARAMETER": {
+                "tau_expression_TRPV4": 86400000.0,
+                "tnfa_sensitivity_TRPV4": 0.5,
+                "tnfa_threshold_trpv4_TRPV4": 1.0,
+                "inflammatory_sensitivity_TRPV4": 0.3,
+                "atp_production_rate_TRPV4": 0.01,
+                "atp_decay_rate_TRPV4": 0.05,
+                "atp_sensitivity_TRPV4": 0.4,
+                "tau_activation_TRPV4": 100.0,
+                "tau_deactivation_TRPV4": 500.0,
+                "nfkb_activation_rate_TRPV4": 0.08,
+                "nfkb_decay_rate_TRPV4": 0.015,
+                "nfkb_threshold_TRPV4": 0.05,
+                "tau_nfkb_TRPV4": 3600000.0,
+                "cldn5_inflammatory_loss_TRPV4": 0.3,
+                "tau_junction_proteins_TRPV4": 7200000.0,
+                "vecad_inflammatory_loss_TRPV4": 0.2,
+                "tau_adhesion_molecules_TRPV4": 14400000.0,
+                "icam1_inflammatory_gain_TRPV4": 5.0,
+                "icam1_trpv4_modulation_TRPV4": 0.4,
+                "vcam1_inflammatory_gain_TRPV4": 8.0,
+                "vcam1_trpv4_modulation_TRPV4": 0.5,
+                "ccl2_baseline_TRPV4": 0.1,
+                "ccl2_nfkb_dependence_TRPV4": 2.0,
+                "ccl2_decay_rate_TRPV4": 0.0001,
+                "ccl5_baseline_TRPV4": 0.05,
+                "ccl5_inflammatory_gain_TRPV4": 3.0,
+                "ccl5_decay_rate_TRPV4": 0.0001
+            }
+        }
+    }
+}

@@ -1,0 +1,55 @@
+
+proc initVoltage() {
+    if (isExternalSimStart) {
+        return
+    }
+    
+    if (isBaseOrNanoStart) {
+        if (isGlialCell()) {
+            v_init = -85    // mV
+        } else {
+            v_init = -64.65
+        }
+    }
+    finitialize(v_init)
+}
+
+// Generic glial cell nano branch reseeding
+// Calls the appropriate reseed function based on cell type
+proc reseedGlialNanoBranches() {
+    if (isAstrocyte()) {
+        reseedAstrocyteNanoBranches()
+    } else if (isMicroglia()) {
+        reseedMicrogliaNanoBranches()
+    } else {
+        // For oligodendrocyte or unknown glial types, use astrocyte function for now
+        reseedAstrocyteNanoBranches()
+    }
+}
+
+proc initVoltageAndRunControlParams() {
+    if (isExternalSimStart) {
+        return
+    }
+    
+    initVoltage()
+    
+    if (isBaseOrNanoStart) {
+        dt = 1  // ms
+        if (isGlialCell()) {
+            tstop = 10000
+            steps_per_ms = 1
+        } else {
+            tstop = 100
+            steps_per_ms = 10
+        }
+        setdt()     // Letting NEURON change "dt" now rather than on start of the simulation
+    }
+    
+    if (isNeuron()) {
+        runStopAt = 5
+        runStopIn = 1
+        screen_update_invl = 0.05
+        realtime = 0
+    }
+}

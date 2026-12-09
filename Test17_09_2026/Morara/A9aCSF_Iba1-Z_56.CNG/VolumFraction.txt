@@ -1,0 +1,2 @@
+L			V_Ratio		Volume		Surface		Surface/Volume
+1.203   	0.09009 	11.74   	3.927e+05	3.346e+04

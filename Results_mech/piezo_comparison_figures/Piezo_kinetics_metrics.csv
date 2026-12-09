@@ -1,0 +1,13 @@
+Cell,Channel,Condition,Time_to_Peak,Peak_Current,Rise_Time,AUC,Tau_decay
+Tsirka M23,Piezo1,Pathology,2475,-1.4117,571,3296.4693,100.0
+Tsirka M30,Piezo1,Pathology,333,-1.18,224,2323.0718699999998,468.066187128878
+Tsirka M32,Piezo1,Pathology,2474,-2.5807,457,5940.320325,100.0
+Ohgomori 100.1,Piezo1,Physiology,2496,-3.6731,831,7877.039024999999,100.0
+Ohgomori 100.6,Piezo1,Physiology,293,-0.14133,116,250.134637,491.75454040294375
+Ohgomori 15,Piezo1,Physiology,2499,-3.0501,869,6584.98529,
+Tsirka M23,Piezo2,Pathology,294,-0.388,73,947.4754475499999,100.0
+Tsirka M30,Piezo2,Pathology,302,-0.22702,76,553.539009155,100.0
+Tsirka M32,Piezo2,Pathology,270,-0.24444,77,595.85919068,100.0
+Ohgomori 100.1,Piezo2,Physiology,267,-0.20466,76,498.9370905850001,100.0
+Ohgomori 100.6,Piezo2,Physiology,282,-0.046445,74,113.43479860000002,100.0
+Ohgomori 15,Piezo2,Physiology,274,-0.22963,76,559.8437361550001,100.0

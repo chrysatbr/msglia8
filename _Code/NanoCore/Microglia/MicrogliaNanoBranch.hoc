@@ -1,0 +1,242 @@
+
+// This one will be shared by different microglia nano branches
+objref randomDiamAndLen_mg
+randomDiamAndLen_mg = rngUtils.getFor_nano_diamAndLen()
+
+// ── Semantic roles (microglia, NOT astrocyte) ────────────────────────────
+//
+//   SecondaryBranch  =  terminal branch CONTINUATION  (root, connected to parent)
+//                        Visible extending arm, tapers naturally from parent diam.
+//
+//   PrimaryProcess   =  hair-like FILOPODIUM at the tip of SecondaryBranch
+//                        Nano-scale sensing structure, extremely thin.
+//
+// This is the OPPOSITE of the astrocyte stalk/leaf naming:
+//   astrocyte leaf  ≈ microglia SecondaryBranch  (structural, visible)
+//   astrocyte stalk ≈ microglia PrimaryProcess   (fine, hair-like)
+// ─────────────────────────────────────────────────────────────────────────
+
+// SecondaryBranch — terminal branch continuation (ROOT section):
+MinDimBranch = 0.50                             // um
+MaxDimBranch = 1.00                             // um
+MinLenBranch = 2.0                              // um
+MaxLenBranch = 6.0                              // um
+
+// PrimaryProcess — hair-like filopodium at SecondaryBranch tip:
+MinDimProcess = 0.03                            // um  — near-invisible hair
+MaxDimProcess = 0.06                            // um
+MinLenProcess = 0.3                             // um
+MaxLenProcess = 1.2                             // um
+
+GPassive_mg = 0.0001                            // S/cm2 = mho/cm2
+
+minDiam = capDiam(0)
+minLen = 1e-4       // Chosen to avoid multiple warnings of type "nrn_define_shape: MicrogliaNanoBranch[*].PrimaryProcess[*] first and last 3-d point at same (x,y)"
+
+setUpExposedLengthVar("MinDimProcess", minDiam)
+setUpExposedLengthVar("MaxDimProcess", minDiam)
+setUpExposedLengthVar("MinLenProcess", minLen)
+setUpExposedLengthVar("MaxLenProcess", minLen)
+setUpExposedLengthVar("MinDimBranch", minDiam)
+setUpExposedLengthVar("MaxDimBranch", minDiam)
+setUpExposedLengthVar("MinLenBranch", minLen)
+setUpExposedLengthVar("MaxLenBranch", minLen)
+
+inf = math.inf
+{ variable_domain(&GPassive_mg, 0, inf) }
+{ units(&GPassive_mg, units("g_pas")) }
+
+
+begintemplate MicrogliaNanoBranch
+
+    public PrimaryProcess, SecondaryBranch
+
+    objref root_ref     // SectionRef
+    public root_ref
+
+    // The second public proc (the first one is init)
+    public update
+
+    // Both processes and branches:
+    external NumberLeavesPerStalk, randomDiamAndLen_mg, diamStep
+    // Processes only (like leaves):
+    external MinDimProcess, MaxDimProcess, MinLenProcess, MaxLenProcess, diamDistrLeaves
+    // Branches only (like stalks):
+    external MinDimBranch, MaxDimBranch, MinLenBranch, MaxLenBranch, diamDistrStalks
+
+    // func/proc
+    external getDiameterFromDistr, capDiam, codeContractViolation
+
+    // Scalars
+    external GPassive_mg
+
+    // This works just like a declaration of arrays, and we'll define them in proc init()
+    create PrimaryProcess[1]
+    create SecondaryBranch[1]
+
+
+    proc init() { local isProcessDiamDistrFromFileOrUniform, isBranchDiamDistrFromFileOrUniform localobj args
+        args = $o1
+
+        if (args.size() != 2) {
+            codeContractViolation()
+        }
+        isProcessDiamDistrFromFileOrUniform = args.x[0]
+        isBranchDiamDistrFromFileOrUniform = args.x[1]
+
+        create PrimaryProcess[NumberLeavesPerStalk]
+        create SecondaryBranch[NumberLeavesPerStalk]
+
+        initTopology()
+        initGeometry(isProcessDiamDistrFromFileOrUniform, isBranchDiamDistrFromFileOrUniform)
+        initBiophysics()
+
+        SecondaryBranch[0] {
+            root_ref = new SectionRef()
+        }
+    }
+
+    proc update() { local isProcessOrBranch, isBiophysOnly, isDiamDistrFromFileOrUniform, isUpdateProcess, isUpdateBranch localobj args
+        args = $o1
+
+        if (args.size() != 3) {
+            codeContractViolation()
+        }
+        isProcessOrBranch = args.x[0]
+        isBiophysOnly = args.x[1]
+        isDiamDistrFromFileOrUniform = args.x[2]
+
+        isUpdateProcess = isProcessOrBranch
+        isUpdateBranch = 1 - isProcessOrBranch
+
+        if (!isBiophysOnly) {
+            updateGeometry(isUpdateProcess, isUpdateBranch, isDiamDistrFromFileOrUniform, isDiamDistrFromFileOrUniform)
+        }
+        updateBiophysics(isUpdateProcess, isUpdateBranch, isDiamDistrFromFileOrUniform, isDiamDistrFromFileOrUniform)
+    }
+
+    // All next staff is private
+
+
+    // Topology:
+    //   SecondaryBranch[i]  — root (terminal continuation, connected to parent dendrite)
+    //   PrimaryProcess[i]   — filopodium hanging off the tip of SecondaryBranch[i]
+    //
+    // With NumberLeavesPerStalk = 1 (strongly recommended) this is simply:
+    //   parent → SecondaryBranch[0] → PrimaryProcess[0]
+    proc initTopology() { local idx
+        for idx = 0, NumberLeavesPerStalk - 1 {
+            connect PrimaryProcess[idx](0), SecondaryBranch[idx](1)
+        }
+    }
+
+    proc initGeometry() { local isProcessDiamDistrFromFileOrUniform, isBranchDiamDistrFromFileOrUniform
+        isProcessDiamDistrFromFileOrUniform = $1
+        isBranchDiamDistrFromFileOrUniform = $2
+        updateGeometry(1, 1, isProcessDiamDistrFromFileOrUniform, isBranchDiamDistrFromFileOrUniform)
+    }
+
+    proc initBiophysics() { local idx
+        for idx = 0, NumberLeavesPerStalk - 1 {
+            PrimaryProcess[idx] {
+                nseg = 1
+                Ra = 100        // Ohm cm
+                cm = 0.8        // uF/cm2
+
+                insert pas
+                e_pas = -85     // mV
+
+            }
+            SecondaryBranch[idx] {
+                nseg = 1
+                Ra = 100        // Ohm cm
+                cm = 0.8        // uF/cm2
+
+                insert pas
+                e_pas = -85     // mV
+            }
+        }
+
+        updateBiophysics(1, 1)
+    }
+
+    proc updateGeometry() { local isUpdateProcess, isUpdateBranch, isProcessDiamDistrFromFileOrUniform, isBranchDiamDistrFromFileOrUniform, idx
+        isUpdateProcess = $1
+        isUpdateBranch = $2
+        isProcessDiamDistrFromFileOrUniform = $3
+        isBranchDiamDistrFromFileOrUniform = $4
+
+        if (!isUpdateProcess && !isUpdateBranch) {
+            codeContractViolation()
+        }
+
+        for idx = 0, NumberLeavesPerStalk - 1 {
+            if (isUpdateProcess) {
+                PrimaryProcess[idx] {
+                    if (isProcessDiamDistrFromFileOrUniform) {
+                        diam = getDiameterFromDistr(diamDistrLeaves, diamStep)
+                        diam = capDiam(diam)
+                    } else {
+                        diam = randomDiamAndLen_mg.uniform(MinDimProcess, MaxDimProcess)
+                    }
+
+                    // Bimodal: 75% short stubs, 25% longer exploratory filopodia
+                    if (randomDiamAndLen_mg.uniform(0, 1) < 0.75) {
+                        L = randomDiamAndLen_mg.uniform(MinLenProcess, 0.5)
+                    } else {
+                        L = randomDiamAndLen_mg.uniform(0.5, MaxLenProcess)
+                    }
+                }
+            }
+
+            if (isUpdateBranch) {
+                SecondaryBranch[idx] {
+                    if (isBranchDiamDistrFromFileOrUniform) {
+                        diam = getDiameterFromDistr(diamDistrStalks, diamStep)
+                        diam = capDiam(diam)
+                    } else {
+                        diam = randomDiamAndLen_mg.uniform(MinDimBranch, MaxDimBranch)
+                    }
+                    // Hard floor: guarantee visible branch thickness regardless of
+                    // any parent-inheritance or tapering side-effects upstream.
+                    if (diam < MinDimBranch) { diam = MinDimBranch }
+
+                    L = randomDiamAndLen_mg.uniform(MinLenBranch, MaxLenBranch)
+                    if (L < MinLenBranch) { L = MinLenBranch }
+                }
+            }
+        }
+    }
+
+    proc updateBiophysics() { local isUpdateProcess, isUpdateBranch, idx
+        isUpdateProcess = $1
+        isUpdateBranch = $2
+
+        if (!isUpdateProcess && !isUpdateBranch) {
+            codeContractViolation()
+        }
+
+        for idx = 0, NumberLeavesPerStalk - 1 {
+            if (isUpdateProcess) {
+                PrimaryProcess[idx] {
+                    // Filopodium: high g_pas because surface/volume ratio is extreme
+                    g_pas = (1 + diam / (2 * L)) * GPassive_mg
+                }
+            }
+            if (isUpdateBranch) {
+                SecondaryBranch[idx] {
+                    // Terminal continuation: uniform passive conductance
+                    g_pas = GPassive_mg
+                }
+            }
+        }
+    }
+
+endtemplate MicrogliaNanoBranch
+
+
+obfunc createMicrogliaNanoBranch() {
+    return new MicrogliaNanoBranch($o1)
+}
+
+
